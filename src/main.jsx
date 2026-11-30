@@ -58,7 +58,6 @@ import {
   checkAnswer,
   scoreObjective,
   recordAttempt,
-  rateCard,
   dueReviews,
   reviewRank,
   topicEvidence,
@@ -68,6 +67,8 @@ import {
   validateProgress,
   dayKey,
 } from "./engine.mjs";
+import Cards from "./components/MemoryCards.jsx";
+import Plan, { TheorySections } from "./components/StudyPlan.jsx";
 import "./styles.css";
 const STORAGE = "obsh-progress-v1";
 const NAV = [
@@ -475,7 +476,7 @@ function App() {
           practice: "Практика",
           cards: "Карточки",
           progress: "Твой прогресс",
-          plan: "План подготовки",
+          plan: "План",
           library: "Материалы",
           settings: "Настройки",
         }[route] || "Сегодня";
@@ -510,7 +511,7 @@ function App() {
           onClick={() => navigate("plan")}
         >
           <Flag size={20} />
-          План подготовки
+          План
         </button>
         <button
           className={"nav-link " + (route === "library" ? "active" : "")}
@@ -605,6 +606,7 @@ function App() {
               progress={progress}
               setProgress={setProgress}
               topicId={detail.id}
+              topicIds={detail.ids}
               onBack={() => setDetail(null)}
             />
           ) : (
@@ -869,7 +871,16 @@ function App() {
                   onTopic={openTopic}
                 />
               )}
-              {route === "plan" && <Plan course={course} />}
+              {route === "plan" && (
+                <Plan
+                  course={course}
+                  progress={progress}
+                  setProgress={setProgress}
+                  onTopic={openTopic}
+                  onPractice={startSession}
+                  onCards={(ids) => setDetail({ type: "topic-cards", ids })}
+                />
+              )}
               {route === "library" && (
                 <Materials course={course} accessKey={key} notify={notify} />
               )}
@@ -895,7 +906,9 @@ function App() {
         </footer>
       </div>
       <nav className="bottom-nav">
-        {NAV.map(([id, label, I]) => (
+        {NAV.map((item) =>
+          item[0] === "course" ? ["plan", "План", Flag] : item,
+        ).map(([id, label, I]) => (
           <button
             key={id}
             onClick={() => navigate(id)}
@@ -1119,6 +1132,10 @@ function Topic({
                 <p>{p}</p>
               </div>
             ))}
+          </section>
+          <section className="panel notebook">
+            <h2>Разбираемся глубже</h2>
+            <TheorySections topic={t} />
           </section>
           <section className="example-box">
             <span>
@@ -1911,201 +1928,6 @@ function Session({ course, progress, setProgress, update, onClose, notify }) {
     </div>
   );
 }
-function Cards({ course, progress, setProgress, topicId, onBack }) {
-  const [block, setBlock] = useState("all"),
-    [dueOnly, setDueOnly] = useState(false),
-    [queue, setQueue] = useState(null),
-    [index, setIndex] = useState(0),
-    [flipped, setFlipped] = useState(false);
-  const pool = course.cards.filter(
-    (c) =>
-      (!topicId || c.topic === topicId) &&
-      (block === "all" ||
-        course.topics.find((t) => t.id === c.topic)?.block === block),
-  );
-  const dueIds = new Set(
-    dueReviews(progress)
-      .filter((r) => r.kind === "card")
-      .map((r) => r.itemId),
-  );
-  const available = dueOnly ? pool.filter((c) => dueIds.has(c.id)) : pool;
-  const card = queue ? course.cards.find((c) => c.id === queue[index]) : null;
-  function begin() {
-    const selected = [...available]
-      .sort((a, b) => {
-        const aa = progress.reviews["c:" + a.id],
-          bb = progress.reviews["c:" + b.id];
-        return (
-          reviewRank(aa) - reviewRank(bb) || (aa?.due || 0) - (bb?.due || 0)
-        );
-      })
-      .slice(0, 10);
-    setQueue(selected.map((c) => c.id));
-    setIndex(0);
-    setFlipped(false);
-  }
-  function grade(rating) {
-    setProgress((p) => rateCard(p, card, rating));
-    setIndex((v) => v + 1);
-    setFlipped(false);
-  }
-  return (
-    <>
-      {onBack && (
-        <button className="back-link" onClick={onBack}>
-          <ChevronRight size={16} />К теме
-        </button>
-      )}
-      <div className="page-heading">
-        <div>
-          <span className="eyebrow">ВСПОМНИ САМ. ПОТОМ ПРОВЕРЬ.</span>
-          <h1>Карточки</h1>
-          <p>Определения и ловушки. Повторения возвращаются спустя время.</p>
-        </div>
-        <Pill>{pool.length} карточек</Pill>
-      </div>
-      {queue ? (
-        card ? (
-          <div className="flashcard-area">
-            <div className="card-session-top">
-              <span>
-                {index + 1} / {queue.length}
-              </span>
-              <button className="text-button" onClick={() => setQueue(null)}>
-                Закончить
-              </button>
-            </div>
-            <button
-              className={"flashcard " + (flipped ? "flipped" : "")}
-              onClick={() => setFlipped(true)}
-            >
-              <Pill>
-                {course.topics.find((t) => t.id === card.topic)?.title}
-              </Pill>
-              <span className="eyebrow">
-                {flipped ? "ПРОВЕРЬ СЕБЯ" : "СНАЧАЛА ВСПОМНИ БЕЗ ПОДСКАЗКИ"}
-              </span>
-              <h2>{flipped ? card.back : card.front}</h2>
-              {flipped ? (
-                <p>{card.detail}</p>
-              ) : (
-                <span className="flip-label">
-                  Нажми, чтобы открыть ответ <Repeat2 size={17} />
-                </span>
-              )}
-            </button>
-            {flipped ? (
-              <div className="card-ratings">
-                <button
-                  className="button outline"
-                  onClick={() => grade("again")}
-                >
-                  Ещё учу<small>Вернёмся завтра</small>
-                </button>
-                <button
-                  className="button primary"
-                  onClick={() => grade("good")}
-                >
-                  Вспомнил сам<small>Увеличить интервал</small>
-                </button>
-                <button className="button soft" onClick={() => grade("easy")}>
-                  Было легко<small>Повторить позже</small>
-                </button>
-              </div>
-            ) : (
-              <button
-                className="button primary full"
-                onClick={() => setFlipped(true)}
-              >
-                Показать ответ
-              </button>
-            )}
-            <p className="fine-print">
-              Самооценка карточек учитывается отдельно от проверенных заданий.
-              Ошибка не возвращает карточку через два вопроса.
-            </p>
-          </div>
-        ) : (
-          <Empty
-            icon={CheckCheck}
-            title="Круг завершён"
-            action={
-              <button className="button primary" onClick={() => setQueue(null)}>
-                К карточкам
-              </button>
-            }
-          >
-            Все оценки сохранены. Следующее повторение — по расписанию.
-          </Empty>
-        )
-      ) : (
-        <>
-          <div className="cards-intro">
-            <div className="stack-art">
-              <span />
-              <span />
-              <span>
-                <Repeat2 size={44} />
-              </span>
-            </div>
-            <div>
-              <Pill tone="mint">Активное вспоминание</Pill>
-              <h2>Пусть знания остаются.</h2>
-              <p>
-                Попробуй сформулировать ответ до переворота. Затем честно оцени,
-                получилось ли вспомнить.
-              </p>
-            </div>
-          </div>
-          <section className="panel card-controls">
-            <div className="chips">
-              <button
-                className={!dueOnly ? "selected" : ""}
-                onClick={() => setDueOnly(false)}
-              >
-                Все карточки
-              </button>
-              <button
-                className={dueOnly ? "selected" : ""}
-                onClick={() => setDueOnly(true)}
-              >
-                Пора повторить · {pool.filter((c) => dueIds.has(c.id)).length}
-              </button>
-            </div>
-            <label className="field-label" htmlFor="card-block">
-              Раздел
-            </label>
-            <select
-              id="card-block"
-              value={block}
-              onChange={(e) => setBlock(e.target.value)}
-            >
-              <option value="all">Все разделы</option>
-              {course.blocks.map((b) => (
-                <option value={b.id} key={b.id}>
-                  {b.title}
-                </option>
-              ))}
-            </select>
-            {available.length ? (
-              <button className="button primary" onClick={begin}>
-                Начать круг · до 10 карточек <Play size={16} />
-              </button>
-            ) : (
-              <Empty icon={CheckCheck} title="Повторений пока нет">
-                Можно выбрать все карточки и начать новый набор.
-              </Empty>
-            )}
-            <p className="fine-print">
-              Базовые интервалы: 1, 3, 7, 16, 35 и 70 дней. После ошибки —
-              следующий день. Оценка «легко» немного увеличивает интервал.
-            </p>
-          </section>
-        </>
-      )}
-    </>
-  );
-}
 function Progress({ course, progress, onTopic }) {
   const objective = progress.attempts.filter((a) => !a.self);
   const correct = objective.filter((a) => a.correct && !a.hinted);
@@ -2213,97 +2035,6 @@ function Progress({ course, progress, onTopic }) {
             );
           })}
       </div>
-    </>
-  );
-}
-function Plan({ course }) {
-  return (
-    <>
-      <div className="page-heading">
-        <div>
-          <span className="eyebrow">МИНИМУМ ЛИШНЕГО. МАКСИМУМ ПОЛЬЗЫ.</span>
-          <h1>План подготовки</h1>
-          <p>
-            Начинаем понемногу сейчас. Увеличиваем нагрузку по реальным
-            результатам.
-          </p>
-        </div>
-        <Pill tone="mint">ЕГЭ · 2027</Pill>
-      </div>
-      <section className="goal-panel">
-        <Target size={31} />
-        <div>
-          <h2>Обязательная цель — выше 75.</h2>
-          <p>
-            Тренировочный ориентир 80–90 создаёт запас. Экономию времени дают
-            проверка знакомых тем, работа над конкретными ошибками и повторения.
-          </p>
-        </div>
-      </section>
-      <div className="plan-timeline">
-        {course.plan.map((p, i) => (
-          <section key={p.id}>
-            <span className="plan-step">{i + 1}</span>
-            <div className="panel">
-              <span className="eyebrow">{p.subtitle}</span>
-              <h2>{p.title}</h2>
-              <p>{p.description}</p>
-              <h4>Что должно получаться</h4>
-              <ul className="check-list">
-                {p.criteria.map((c, i) => (
-                  <li key={i}>
-                    <Check size={16} />
-                    {c}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </section>
-        ))}
-      </div>
-      <section className="panel">
-        <h2>Как устроено одно занятие</h2>
-        <div className="learning-cycle">
-          {[
-            ["Вспомнить", "Короткая попытка без конспекта"],
-            ["Разобраться", "Объяснение конкретной ошибки"],
-            ["Применить", "Новая задача или пример"],
-            ["Вернуться", "Проверка спустя время"],
-          ].map(([t, s], i) => (
-            <div key={t}>
-              <span>{i + 1}</span>
-              <b>{t}</b>
-              <p>{s}</p>
-            </div>
-          ))}
-        </div>
-        <p>
-          За свободный промежуток можно выполнить один шаг. Несколько
-          пропущенных дней не создают обязательства пройти всё за вечер.
-        </p>
-      </section>
-      <section className="panel personal-profile">
-        <h2>Что учитывает твой маршрут</h2>
-        <div className="profile-columns">
-          <div>
-            <h3>Опора</h3>
-            <ul>
-              {course.profile.strengths.map((s) => (
-                <li key={s}>{s}</li>
-              ))}
-            </ul>
-          </div>
-          <div>
-            <h3>Исходный фокус</h3>
-            <ul>
-              {course.profile.focus.map((s) => (
-                <li key={s}>{s}</li>
-              ))}
-            </ul>
-          </div>
-        </div>
-        <p className="fine-print">{course.profile.note}</p>
-      </section>
     </>
   );
 }
@@ -2478,6 +2209,35 @@ function Settings({
           <p>Курс и прогресс хранятся в зашифрованном виде.</p>
         </div>
       </div>
+      <section className="panel settings-panel">
+        <h2>Ежедневные карточки</h2>
+        <label className="field-label" htmlFor="new-cards-quota">
+          Новых карточек в день
+        </label>
+        <select
+          id="new-cards-quota"
+          value={progress.settings?.newCardsPerDay || 5}
+          onChange={(e) =>
+            setProgress((p) => ({
+              ...p,
+              settings: {
+                ...p.settings,
+                newCardsPerDay: Number(e.target.value),
+              },
+            }))
+          }
+        >
+          {Array.from({ length: 20 }, (_, i) => i + 1).map((n) => (
+            <option value={n} key={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+        <p>
+          Сначала плановые повторения, затем новые карточки. Лимит общий для
+          всех разделов; дополнительные наборы доступны добровольно.
+        </p>
+      </section>
       <section className="panel settings-panel">
         <h2>Прогресс и резервные копии</h2>
         <p>

@@ -1,3 +1,4 @@
+import { validateMemory, migrateMemory } from "./memory.mjs";
 export const DAY = 86400000;
 export const EMPTY_PROGRESS = () => ({
   version: 1,
@@ -7,8 +8,11 @@ export const EMPTY_PROGRESS = () => ({
   opened: [],
   notes: {},
   session: null,
+  memoryCards: {},
+  cardSession: null,
+  planState: { activeId: null, checks: {} },
   createdAt: Date.now(),
-  settings: { dailyGoal: 5 },
+  settings: { dailyGoal: 5, newCardsPerDay: 5 },
 });
 export function normalize(value) {
   return String(value ?? "")
@@ -256,12 +260,48 @@ export function validateProgress(value, course) {
       !["question", "card"].includes(review.kind)
     )
       throw new Error("Повреждены данные повторений.");
-  return {
+  const state = value.planState || { activeId: null, checks: {} };
+  const units = new Set((course.studyPlan?.units || []).map((u) => u.id));
+  if (
+    typeof state !== "object" ||
+    (state.activeId && !units.has(state.activeId)) ||
+    (state.currentId && !units.has(state.currentId)) ||
+    !state.checks ||
+    typeof state.checks !== "object" ||
+    Array.isArray(state.checks)
+  )
+    throw new Error("Повреждены отметки плана.");
+  for (const [id, checks] of Object.entries(state.checks))
+    if (
+      !units.has(id) ||
+      !checks ||
+      typeof checks !== "object" ||
+      Object.entries(checks).some(
+        ([k, v]) =>
+          !["read", "recall", "practice"].includes(k) || typeof v !== "boolean",
+      )
+    )
+      throw new Error("Повреждены отметки шага.");
+  const clean = {
     ...EMPTY_PROGRESS(),
     ...value,
     session: null,
-    notes: typeof value.notes === "object" && value.notes ? value.notes : {},
+    planState: state,
+    settings: {
+      dailyGoal: 5,
+      ...value.settings,
+      newCardsPerDay: Math.max(
+        1,
+        Math.min(20, Number(value.settings?.newCardsPerDay) || 5),
+      ),
+    },
+    notes: Object.fromEntries(
+      Object.entries(value.notes || {}).filter(
+        ([k, v]) => typeof v === "string",
+      ),
+    ),
   };
+  return migrateMemory(validateMemory(clean, course), course.cards || []);
 }
 export function dayKey(at) {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(

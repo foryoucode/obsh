@@ -40,3 +40,53 @@ for (const c of course.cards)
 console.log(
   `Содержание проверено: ${course.topics.length} тем, ${course.questions.length} заданий, ${course.cards.length} карточек.`,
 );
+const plan = course.studyPlan;
+if (
+  !plan ||
+  plan.version !== 1 ||
+  plan.chapters.length !== 5 ||
+  !plan.sources?.length
+)
+  fail("Нет предметного плана и источников");
+const units = new Map(plan.units.map((u) => [u.id, u]));
+if (units.size !== plan.units.length) fail("Повтор шага плана");
+const assigned = plan.chapters.flatMap((c) => c.unitIds);
+if (new Set(assigned).size !== units.size || assigned.length !== units.size)
+  fail("Неполная карта разделов плана");
+for (const chapter of plan.chapters)
+  for (const id of chapter.unitIds) {
+    const unit = units.get(id);
+    if (!unit || unit.chapter !== chapter.id) fail("Неправильный раздел " + id);
+  }
+for (const unit of plan.units) {
+  if (
+    !unit.title ||
+    !["lesson", "review"].includes(unit.kind) ||
+    !unit.topicIds.length ||
+    unit.topicIds.some((id) => !topicIds.has(id))
+  )
+    fail("Неполный шаг " + unit.id);
+  if (!unit.sourcePages?.length)
+    fail("Не указана страница источника " + unit.id);
+}
+const covered = new Set(plan.units.flatMap((u) => u.topicIds));
+if (course.topics.some((t) => !covered.has(t.id)))
+  fail("Не все темы представлены в плане");
+for (const t of course.topics) {
+  if (
+    !t.notebook?.recallPrompt ||
+    t.notebook.sections.length < 2 ||
+    t.notebook.checkpoints.length < 3
+  )
+    fail("Неполный конспект " + t.id);
+  if (t.notebook.sections.some((s) => !s.title || (!s.text && !s.rows?.length)))
+    fail("Пустой раздел конспекта " + t.id);
+  if (
+    !course.cards.some((c) => c.topic === t.id) ||
+    !course.questions.some((q) => q.topic === t.id)
+  )
+    fail("Нет закрепления " + t.id);
+}
+console.log(
+  `План проверен: ${units.size} шага, все ${topicIds.size} тем имеют конспекты и закрепление.`,
+);
